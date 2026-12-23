@@ -1,0 +1,7 @@
+{
+  "appId": "com.miapp.reproductor",
+  "appName": "Reproductor",
+  "webDir": "www",
+  "server": { "androidScheme": "https" },
+  "android": { "allowMixedContent": true }
+}
