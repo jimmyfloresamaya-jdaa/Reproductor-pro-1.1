@@ -36,11 +36,25 @@ public class AudioKeepAliveService extends Service {
     private long position = 0, duration = 0;
     private Bitmap art;
 
+    /** Registro corto (se guarda en el teléfono) para el informe de errores. */
+    static void log(Context c, String msg) {
+        try {
+            android.content.SharedPreferences sp = c.getSharedPreferences("kalog", Context.MODE_PRIVATE);
+            String all = sp.getString("log", "") + System.currentTimeMillis() + "|" + msg + "\n";
+            if (all.length() > 6000) all = all.substring(all.length() - 6000);
+            sp.edit().putString("log", all).apply();
+        } catch (Exception ignored) { }
+    }
+
+    @Override public void onTaskRemoved(Intent rootIntent) { log(this, "Se quitó la app de recientes (el servicio sigue)"); super.onTaskRemoved(rootIntent); }
+    @Override public void onTrimMemory(int level) { log(this, "El sistema pide liberar memoria, nivel " + level); super.onTrimMemory(level); }
+
     @Override public IBinder onBind(Intent i) { return null; }
 
     @Override public void onCreate() {
         super.onCreate();
         instance = this;
+        log(this, "Servicio de reproducción iniciado");
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel ch = new NotificationChannel(CHANNEL, "Reproducción", NotificationManager.IMPORTANCE_LOW);
@@ -95,23 +109,39 @@ public class AudioKeepAliveService extends Service {
          .addAction(android.R.drawable.ic_media_previous, "Anterior", act(".PREV", 1))
          .addAction(playing ? android.R.drawable.ic_media_pause : android.R.drawable.ic_media_play, playing ? "Pausa" : "Reproducir", act(".PLAY_PAUSE", 2))
          .addAction(android.R.drawable.ic_media_next, "Siguiente", act(".NEXT", 3))
+         .setColor(accent)
          .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0, 1, 2));
+        if (Build.VERSION.SDK_INT >= 26) b.setColorized(art != null);
         if (open != null) b.setContentIntent(PendingIntent.getActivity(this, 0, open, fl));
         if (art != null) b.setLargeIcon(art);
         return b.build();
     }
 
     /** Llamado por el plugin con los datos de la canción y el estado. */
+    private int accent = 0xFFFF9100;
+
+    /** Color medio de la portada (se usa para teñir la notificación). */
+    private static int avgColor(Bitmap b) {
+        try {
+            Bitmap s = Bitmap.createScaledBitmap(b, 1, 1, true);
+            int c = s.getPixel(0, 0);
+            float[] hsv = new float[3];
+            android.graphics.Color.colorToHSV(c, hsv);
+            hsv[1] = Math.min(1f, hsv[1] * 1.15f); hsv[2] = Math.min(0.55f, Math.max(0.25f, hsv[2]));   /* oscuro, para que el texto blanco se lea */
+            return android.graphics.Color.HSVToColor(hsv);
+        } catch (Exception e) { return 0xFF333333; }
+    }
+
     void update(String t, String ar, String al, boolean isPlaying, long pos, long dur, Bitmap bmp, boolean hasArt) {
         title = (t == null || t.isEmpty()) ? "Reproduciendo" : t; artist = ar == null ? "" : ar; album = al == null ? "" : al;
         playing = isPlaying; position = pos; duration = dur;
-        if (hasArt) art = bmp;
+        if (hasArt) { art = bmp; if (bmp != null) accent = avgColor(bmp); }
         MediaMetadata.Builder md = new MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
             .putString(MediaMetadata.METADATA_KEY_ALBUM, album)
             .putLong(MediaMetadata.METADATA_KEY_DURATION, duration);
-        if (art != null) md.putBitmap(MediaMetadata.METADATA_KEY_ART, art);
+        if (art != null) { md.putBitmap(MediaMetadata.METADATA_KEY_ART, art); md.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art); md.putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, art); }
         session.setMetadata(md.build());
         long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
             | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO;
@@ -128,13 +158,14 @@ public class AudioKeepAliveService extends Service {
                 wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, getPackageName() + ":audio");
                 wake.setReferenceCounted(false);
             }
-            if (on && !wake.isHeld()) wake.acquire(6 * 60 * 60 * 1000L);
+            if (on) wake.acquire(6 * 60 * 60 * 1000L);   /* renueva el plazo en cada actualización */
             else if (!on && wake.isHeld()) wake.release();
         } catch (Exception ignored) { }
     }
 
     @Override public void onDestroy() {
         try { setWake(false); if (session != null) { session.setActive(false); session.release(); } } catch (Exception ignored) { }
+        log(this, "Servicio de reproducción detenido");
         instance = null;
         super.onDestroy();
     }

@@ -36,7 +36,8 @@ public class MainActivity extends BridgeActivity {{
 # 4) AndroidManifest: permisos + servicio
 mp = os.path.join(root, 'AndroidManifest.xml')
 m = open(mp, encoding='utf-8').read()
-perms = '''    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+perms = '''    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
@@ -49,4 +50,12 @@ svc = '        <service android:name=".AudioKeepAliveService" android:exported="
 if 'AudioKeepAliveService' not in m:
     m = m.replace('</application>', svc + '    </application>')
 open(mp, 'w', encoding='utf-8').write(m)
+# 5) ícono de la app (icons.zip trae los mipmap ya generados)
+if os.path.exists('icons.zip'):
+    import zipfile
+    resd = os.path.join(root, 'res')
+    zipfile.ZipFile('icons.zip').extractall(resd)
+    vd = os.path.join(resd, 'values'); os.makedirs(vd, exist_ok=True)
+    open(os.path.join(vd, 'ic_launcher_background.xml'), 'w', encoding='utf-8').write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#2A1640</color>\n</resources>\n')
+    print('Ícono instalado')
 print('Proyecto Android preparado para', pkg)

@@ -5,7 +5,15 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
+import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
+import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import android.util.Base64;
 
 import com.getcapacitor.JSObject;
@@ -83,6 +91,65 @@ public class AudioKeepAlivePlugin extends Plugin {
             } catch (Exception ignored) { }
             call.resolve();
         }}).start();
+    }
+
+    /** Motivos reales por los que Android cerró la app (Android 11 o más nuevo). */
+    @PluginMethod
+    public void exitInfo(PluginCall call) {
+        JSObject r = new JSObject();
+        try {
+            JSONArray arr = new JSONArray();
+            if (Build.VERSION.SDK_INT >= 30) {
+                ActivityManager am = (ActivityManager) getContext().getSystemService(Context.ACTIVITY_SERVICE);
+                List<ApplicationExitInfo> l = am.getHistoricalProcessExitReasons(getContext().getPackageName(), 0, 6);
+                for (ApplicationExitInfo e : l) {
+                    JSONObject o = new JSONObject();
+                    o.put("time", e.getTimestamp()); o.put("reason", e.getReason()); o.put("status", e.getStatus());
+                    o.put("importance", e.getImportance()); o.put("rss", e.getRss());
+                    o.put("desc", e.getDescription() == null ? "" : e.getDescription());
+                    arr.put(o);
+                }
+            }
+            r.put("list", arr.toString());
+        } catch (Exception e) { r.put("error", String.valueOf(e)); }
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void nativeLog(PluginCall call) {
+        JSObject r = new JSObject();
+        try { r.put("log", getContext().getSharedPreferences("kalog", Context.MODE_PRIVATE).getString("log", "")); } catch (Exception e) { r.put("log", ""); }
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void batteryStatus(PluginCall call) {
+        JSObject r = new JSObject();
+        boolean ign = false;
+        try {
+            PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+            ign = Build.VERSION.SDK_INT >= 23 && pm.isIgnoringBatteryOptimizations(getContext().getPackageName());
+        } catch (Exception ignored) { }
+        r.put("ignoring", ign);
+        call.resolve(r);
+    }
+
+    /** Abre la pantalla del sistema para quitar la restricción de batería a la app. */
+    @PluginMethod
+    public void batteryExempt(PluginCall call) {
+        try {
+            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getContext().getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            call.resolve();
+        } catch (Exception e) {
+            try {
+                Intent i2 = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                i2.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(i2);
+                call.resolve();
+            } catch (Exception e2) { call.reject(String.valueOf(e2.getMessage())); }
+        }
     }
 
     /** Si el servicio está activo, evita que el WebView se congele al apagar la pantalla. */
