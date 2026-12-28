@@ -148,6 +148,7 @@ public class AudioKeepAliveService extends Service {
         session.setPlaybackState(new PlaybackState.Builder().setActions(actions)
             .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, position, playing ? 1f : 0f).build());
         ((NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE)).notify(NOTIF_ID, build());
+        PlayerWidget.push(this, title, artist.isEmpty() ? album : artist, playing);
         setWake(playing);
     }
 

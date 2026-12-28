@@ -27,11 +27,17 @@ import com.getcapacitor.annotation.PermissionCallback;
 
 @CapacitorPlugin(
     name = "AudioKeepAlive",
-    permissions = { @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notif") }
+    permissions = {
+        @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notif"),
+        @Permission(strings = { "android.permission.BLUETOOTH_CONNECT" }, alias = "bt")
+    }
 )
 public class AudioKeepAlivePlugin extends Plugin {
 
+    private boolean pendingAutoplay = false;
+
     @Override public void load() {
+        try { Intent it = getActivity().getIntent(); if (it != null && it.getBooleanExtra("autoplay", false)) pendingAutoplay = true; } catch (Exception ignored) { }
         AudioKeepAliveService.callback = new AudioKeepAliveService.Callback() {
             @Override public void onAction(String name, long positionMs) {
                 JSObject o = new JSObject();
@@ -94,6 +100,42 @@ public class AudioKeepAlivePlugin extends Plugin {
     }
 
     /** Motivos reales por los que Android cerró la app (Android 11 o más nuevo). */
+    /** Si la app se abrió desde la notificación de Bluetooth, la página lo consulta al arrancar. */
+    @PluginMethod
+    public void consumeAutoplay(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("autoplay", pendingAutoplay);
+        pendingAutoplay = false;
+        call.resolve(r);
+    }
+
+    @Override protected void handleOnNewIntent(Intent it) {
+        try {
+            if (it != null && it.getBooleanExtra("autoplay", false)) {
+                JSObject o = new JSObject(); o.put("name", "autoplay"); o.put("position", 0);
+                notifyListeners("action", o);
+            }
+        } catch (Exception ignored) { }
+    }
+
+    /** Activa o desactiva "reproducir al conectar Bluetooth". Pide el permiso de Bluetooth si hace falta. */
+    @PluginMethod
+    public void setBtAuto(PluginCall call) {
+        boolean on = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        boolean silent = Boolean.TRUE.equals(call.getBoolean("silent", false));
+        getContext().getSharedPreferences("reproductor_prefs", Context.MODE_PRIVATE).edit().putBoolean("btAuto", on).apply();
+        if (on && !silent && Build.VERSION.SDK_INT >= 31 && getPermissionState("bt") != PermissionState.GRANTED) {
+            requestPermissionForAlias("bt", call, "afterBt");
+            return;
+        }
+        JSObject r = new JSObject(); r.put("enabled", on); call.resolve(r);
+    }
+
+    @PermissionCallback
+    private void afterBt(PluginCall call) {
+        JSObject r = new JSObject(); r.put("enabled", getPermissionState("bt") == PermissionState.GRANTED); call.resolve(r);
+    }
+
     @PluginMethod
     public void exitInfo(PluginCall call) {
         JSObject r = new JSObject();
